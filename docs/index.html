@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JATE — Text Editor Demo</title>
+<meta name="description" content="Live in-browser demo of the JATE progressive web app text editor.">
+<style>
+:root{--bg:#0f172a;--panel:#111c33;--panel2:#0b1222;--text:#e8eefc;--muted:#a8b3cc;--accent:#38bdf8;--accent2:#818cf8;--border:#263354;--ok:#34d399;--radius:16px}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:radial-gradient(900px 500px at 20% -10%,#1e3a5f 0,transparent 60%),var(--bg);color:var(--text);line-height:1.55}
+a{color:var(--accent)}a:hover{text-decoration:underline}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:6px}
+.wrap{max-width:960px;margin:0 auto;padding:24px 18px 48px}
+header{padding:28px 0 18px}
+.eyebrow{display:inline-block;font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);border:1px solid var(--border);padding:5px 10px;border-radius:999px;background:rgba(56,189,248,.08)}
+h1{font-size:clamp(2rem,5vw,3.2rem);line-height:1.05;margin:14px 0 10px;letter-spacing:-.02em}
+h1 span{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{color:var(--muted);max-width:68ch;margin:0}
+.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--border);border-radius:var(--radius);padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.status{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:.92rem}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:6px;vertical-align:middle}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+button{font:inherit;font-weight:650;border-radius:10px;padding:10px 16px;border:1px solid var(--border);background:#1a2748;color:var(--text);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:linear-gradient(90deg,#0284c7,#6366f1);border:0;color:#fff}
+button.danger:hover{border-color:#f87171;color:#fecaca}
+label{font-weight:650;display:block;margin-bottom:8px}
+textarea{width:100%;min-height:52vh;resize:vertical;border:1px solid var(--border);border-radius:12px;background:#08101f;color:var(--text);padding:18px;font:1.05rem/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+textarea::placeholder{color:#72809f}
+.note{color:var(--muted);font-size:.94rem;margin-top:16px}
+footer{margin-top:22px;color:var(--muted);font-size:.94rem;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+@media(max-width:640px){.toolbar{align-items:flex-start;flex-direction:column}textarea{min-height:46vh}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<span class="eyebrow">Live demo</span>
+<h1>JATE <span>Text Editor</span></h1>
+<p class="lede">A live demo of the editor experience from <strong>Just Another Text Editor</strong> — type below and your work autosaves in this browser, just like the original. Reload the page and it will still be here.</p>
+</header>
+<main class="card" aria-labelledby="editor-heading">
+<h2 id="editor-heading" class="sr-only" style="position:absolute;left:-9999px">Editor</h2>
+<div class="toolbar">
+<div class="status" aria-live="polite">
+<span><span class="dot" aria-hidden="true"></span><span id="saveStatus">Ready</span></span>
+<span id="counts">0 words · 0 characters</span>
+</div>
+<div class="actions">
+<button type="button" id="downloadBtn" class="primary">Download .txt</button>
+<button type="button" id="sampleBtn">Insert sample</button>
+<button type="button" id="clearBtn" class="danger">Clear</button>
+</div>
+</div>
+<label for="editor">Your text</label>
+<textarea id="editor" placeholder="Start typing…&#10;&#10;Try writing a note, a draft, or a snippet of code. Everything autosaves locally as you type — no account, no server." aria-describedby="hint"></textarea>
+<p id="hint" class="note">Autosaves to <code>localStorage</code> in this demo. The original project is an installable Progressive Web App (PWA) using IndexedDB for persistence and a service worker for offline use, so it can be installed and used without a connection.</p>
+</main>
+<footer>
+<span>Demo only — text never leaves your browser.</span>
+<a href="https://github.com/Letmego1st/Progressive-Web-Applications-Text-Editor">View the original repo on GitHub →</a>
+</footer>
+</div>
+<script>
+(function () {
+  "use strict";
+  var KEY = "jate-demo-text-v1";
+  var editor = document.getElementById("editor");
+  var saveStatus = document.getElementById("saveStatus");
+  var counts = document.getElementById("counts");
+  var sample = "Welcome to JATE!\n\nThis is Just Another Text Editor — a progressive web app that works offline and saves as you type.\n\nTry this:\n1. Edit this text\n2. Reload the page — your changes are restored\n3. Download it as a .txt file when you're done\n";
+  var timer = null;
+
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function nowTime() {
+    var d = new Date();
+    return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+  }
+  function updateCounts() {
+    var text = editor.value;
+    var words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    counts.textContent = words + (words === 1 ? " word" : " words") +
+      " \u00B7 " + text.length + (text.length === 1 ? " character" : " characters");
+  }
+  function save() {
+    try {
+      localStorage.setItem(KEY, editor.value);
+      saveStatus.textContent = "Saved " + nowTime();
+    } catch (e) {
+      saveStatus.textContent = "Could not save (storage unavailable)";
+    }
+    updateCounts();
+  }
+  function scheduleSave() {
+    saveStatus.textContent = "Saving\u2026";
+    updateCounts();
+    clearTimeout(timer);
+    timer = setTimeout(save, 350);
+  }
+
+  try {
+    var saved = localStorage.getItem(KEY);
+    if (saved !== null) {
+      editor.value = saved;
+      saveStatus.textContent = "Restored saved text";
+    }
+  } catch (e) { /* storage unavailable; editor still works */ }
+  updateCounts();
+
+  editor.addEventListener("input", scheduleSave);
+  window.addEventListener("beforeunload", function () {
+    try { localStorage.setItem(KEY, editor.value); } catch (e) {}
+  });
+
+  document.getElementById("downloadBtn").addEventListener("click", function () {
+    var blob = new Blob([editor.value], { type: "text/plain;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "jate-notes.txt";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  });
+
+  document.getElementById("sampleBtn").addEventListener("click", function () {
+    if (editor.value.trim() && !window.confirm("Replace current text with the sample?")) return;
+    editor.value = sample;
+    save();
+    editor.focus();
+  });
+
+  document.getElementById("clearBtn").addEventListener("click", function () {
+    if (!editor.value) return;
+    if (!window.confirm("Clear all text? This cannot be undone.")) return;
+    editor.value = "";
+    save();
+    editor.focus();
+  });
+})();
+</script>
+</body>
+</html>
